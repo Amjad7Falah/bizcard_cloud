@@ -37,9 +37,30 @@ class _CardsListScreenState extends State<CardsListScreen> {
     );
     if (yes != true) return;
     try {
-      await CardsDb.cards.doc(card.id).delete();
+      final doc = CardsDb.cards.doc(card.id);
+      // Keep all the fields (createdAt too), so undo can bring them back.
+      final oldData = (await doc.get()).data();
+      await doc.delete();
       if (!mounted) return;
-      _showMessage('נמחק');
+      _showMessage(
+        'נמחק',
+        action: oldData == null
+            ? null
+            : SnackBarAction(
+                label: 'ביטול',
+                onPressed: () => _undoDelete(card.id, oldData),
+              ),
+      );
+    } on FirebaseException catch (e) {
+      if (!mounted) return;
+      _showMessage('Firestore: ${e.code}');
+    }
+  }
+
+  // ===== Undo: write the deleted card again, with the same id =====
+  Future<void> _undoDelete(String id, Map<String, dynamic> oldData) async {
+    try {
+      await CardsDb.cards.doc(id).set(oldData);
     } on FirebaseException catch (e) {
       if (!mounted) return;
       _showMessage('Firestore: ${e.code}');
@@ -47,9 +68,12 @@ class _CardsListScreenState extends State<CardsListScreen> {
   }
 
   // A short message at the bottom. An older message is removed first.
-  void _showMessage(String text) {
+  void _showMessage(String text, {SnackBarAction? action}) {
     ScaffoldMessenger.of(context).clearSnackBars();
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+    ScaffoldMessenger.of(context).showSnackBar(
+      // persist: false = the message closes by itself, even with a button.
+      SnackBar(content: Text(text), action: action, persist: false),
+    );
   }
 
   @override
